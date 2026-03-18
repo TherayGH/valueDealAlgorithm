@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Steam Game Recommender</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+
+  <header>
+    <div class="header-inner">
+      <h1>Steam Game Recommender</h1>
+      <p class="subtitle">Enter your Steam profile to discover games you'll love (we hope)</p>
+    </div>
+  </header>
+
+  <main>
+
+    <!-- ── SEARCH FORM ── -->
+    <section class="search-section">
+      <form method="GET" action="/recommend" class="search-form">
+        <input
+          type="text"
+          name="profile"
+          class="search-input"
+          placeholder="e.g. gabelogannewell or https://steamcommunity.com/id/..."
+          value="{{ query | default('') }}"
+          required
+          autocomplete="off"
+          spellcheck="false"
+        >
+        <button type="submit" class="search-btn">Get Recommendations</button>
+      </form>
+      <p class="search-hint">
+        Your Steam profile must be set to <strong>Public</strong> for Game Details.
+        <a href="https://steamcommunity.com/my/edit/settings" target="_blank" rel="noopener">Check settings</a>
+      </p>
+    </section>
+
+    <!-- ── ERROR STATE ── -->
+    {% if error %}
+    <section class="error-section">
+      <div class="error-box">
+        <span class="error-icon">&#9888;</span>
+        <p>{{ error }}</p>
+      </div>
+    </section>
+    {% endif %}
+
+    <!-- ── RESULTS STATE ── -->
+    {% if results %}
+
+      <!-- User context panel -->
+      <section class="user-context">
+        <div class="context-header">
+          <h2>
+            <a href="https://steamcommunity.com/id/{{ results.user.vanity_id }}"
+               target="_blank" rel="noopener">
+              {{ results.user.vanity_id }}
+            </a>
+          </h2>
+          <span class="library-count">{{ results.user.total_games }} games in library</span>
+        </div>
+
+        <div class="context-body">
+
+          <!-- Seed games -->
+          <div class="seed-games">
+            <h3>Based on your top {{ results.user.seed_games | length }} most-played games</h3>
+            <ul class="seed-list">
+              {% for game in results.user.seed_games %}
+              <li class="seed-item">
+                <a href="https://store.steampowered.com/app/{{ game.appid }}"
+                   target="_blank" rel="noopener" class="seed-link">
+                  <img
+                    src="https://cdn.cloudflare.steamstatic.com/steam/apps/{{ game.appid }}/capsule_sm_120.jpg"
+                    alt="{{ game.name }}"
+                    class="seed-thumb"
+                    onerror="this.style.display='none'"
+                  >
+                  <span class="seed-name">{{ game.name }}</span>
+                </a>
+                <span class="seed-playtime">{{ game.playtime_hours }} hrs</span>
+              </li>
+              {% endfor %}
+            </ul>
+          </div>
+
+          <!-- Tag profile -->
+          <div class="tag-profile">
+            <h3>Your taste profile <span class="tag-hint">click a tag to filter</span></h3>
+            <div class="tag-cloud">
+              {% for tag_entry in results.top_tags %}
+              <a href="/tag?profile={{ query | urlencode }}&tag={{ tag_entry.tag | urlencode }}"
+                 class="tag-pill {% if active_tag == tag_entry.tag %}tag-pill-active{% endif %}"
+                 style="font-size: {{ (0.75 + tag_entry.score * 0.7) | round(2) }}rem; opacity: {{ (0.6 + tag_entry.score * 0.4) | round(2) }};">
+                {{ tag_entry.tag }}
+              </a>
+              {% endfor %}
+            </div>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- Recommendations grid -->
+      <section class="recommendations">
+        {% if active_tag %}
+        <div class="tag-filter-banner">
+          Showing results for tag: <strong>{{ active_tag }}</strong>
+          &nbsp;&middot;&nbsp;
+          <a href="/recommend?profile={{ query | urlencode }}">Clear filter</a>
+        </div>
+        {% endif %}
+        <h2>Top {{ results.recommendations | length }} {% if active_tag %}{{ active_tag }}{% else %}Popular{% endif %} Picks</h2>
+        <div class="card-grid">
+          {% for game in results.recommendations %}
+          <article class="game-card">
+            <a href="{{ game.store_url }}" target="_blank" rel="noopener" class="card-link">
+              <div class="card-image-wrap">
+                <img
+                  src="{{ game.header_image }}"
+                  alt="{{ game.name }}"
+                  class="card-image"
+                  onerror="this.src='/static/placeholder.png'"
+                >
+              </div>
+              <div class="card-body">
+                <h3 class="card-title">{{ game.name }}</h3>
+                <div class="card-badges">
+                  <span class="badge badge-match">
+                    &#9733; {{ (game.score * 100) | round | int }}% match
+                  </span>
+                  <span class="badge
+                    {% if game.review_score >= 0.8 %}badge-positive
+                    {% elif game.review_score >= 0.6 %}badge-mixed
+                    {% else %}badge-negative{% endif %}">
+                    {% if game.review_score >= 0.8 %}&#128077;
+                    {% elif game.review_score >= 0.6 %}&#128080;
+                    {% else %}&#128078;{% endif %}
+                    {{ (game.review_score * 100) | round | int }}% positive
+                  </span>
+                </div>
+                <div class="card-review-count">
+                  {{ "{:,}".format(game.positive + game.negative) }} reviews
+                </div>
+              </div>
+            </a>
+          </article>
+          {% endfor %}
+        </div>
+      </section>
+
+      <!-- Hidden gems grid -->
+      {% if results.hidden_gems %}
+      <section class="recommendations">
+        <h2>&#128142; Hidden Gems</h2>
+        <p class="section-subtitle">Could be good!</p>
+        <div class="card-grid">
+          {% for game in results.hidden_gems %}
+          <article class="game-card gem-card">
+            <a href="{{ game.store_url }}" target="_blank" rel="noopener" class="card-link">
+              <div class="card-image-wrap">
+                <img
+                  src="{{ game.header_image }}"
+                  alt="{{ game.name }}"
+                  class="card-image"
+                  onerror="this.src='/static/placeholder.png'"
+                >
+              </div>
+              <div class="card-body">
+                <h3 class="card-title">{{ game.name }}</h3>
+                <div class="card-badges">
+                  <span class="badge badge-match">
+                    &#9733; {{ (game.score * 100) | round | int }}% match
+                  </span>
+                  <span class="badge
+                    {% if game.review_score >= 0.8 %}badge-positive
+                    {% elif game.review_score >= 0.6 %}badge-mixed
+                    {% else %}badge-negative{% endif %}">
+                    {% if game.review_score >= 0.8 %}&#128077;
+                    {% elif game.review_score >= 0.6 %}&#128080;
+                    {% else %}&#128078;{% endif %}
+                    {{ (game.review_score * 100) | round | int }}% positive
+                  </span>
+                </div>
+                <div class="card-review-count">
+                  {{ "{:,}".format(game.positive + game.negative) }} reviews
+                </div>
+              </div>
+            </a>
+          </article>
+          {% endfor %}
+        </div>
+      </section>
+      {% endif %}
+
+    {% endif %}
+
+  </main>
+
+  <footer>
+    <p>Data sourced from <a href="https://steamspy.com" target="_blank" rel="noopener">SteamSpy</a>
+    and the Steam Community. Not affiliated with Valve Corporation.</p>
+  </footer>
+
+</body>
+</html>
